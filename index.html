@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#050505">
+  <title>heart.PROTOCOL</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { color-scheme: dark; --red:#ff3158; --deep:#a9002d; }
+    * { box-sizing:border-box; }
+    html,body { margin:0; width:100%; min-height:100%; background:#050505; color:#f4f4f4; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow:hidden; }
+    body { min-height:100svh; }
+    .screen { position:relative; width:100%; min-height:100svh; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:24px 18px calc(24px + env(safe-area-inset-bottom)); overflow:hidden; }
+    .intro { width:min(100%,620px); position:relative; z-index:2; }
+    .system { color:#ff4667; font-size:clamp(13px,3.6vw,19px); line-height:1.5; text-shadow:0 0 12px #ff315866; white-space:nowrap; }
+    .status { margin-top:12px; font-size:clamp(14px,3.8vw,19px); }
+    .ready { color:#36d889; text-shadow:0 0 12px #36d88966; font-weight:700; }
+    .prompt { margin:68px 0 28px; font-size:clamp(14px,4vw,21px); line-height:1.55; font-style:italic; font-weight:700; }
+    .secret { width:100%; min-height:68px; border:2px solid #ff3158; background:#ad002e; color:#fff; font-family:inherit; font-size:clamp(14px,4vw,20px); font-weight:700; letter-spacing:1.8px; padding:18px 12px; cursor:pointer; box-shadow:0 0 24px #ff315822; transition:transform .15s, background .2s; }
+    .secret:active { transform:scale(.98); background:#d0003b; }
+    .lock { margin-right:12px; font-size:22px; }
+    .hint { margin-top:26px; color:#aaa; font-size:13px; }
+    #heartStage { position:absolute; inset:0; display:none; align-items:center; justify-content:center; overflow:hidden; }
+    #heartStage.active { display:flex; }
+    .heart-words { position:relative; width:min(94vw,560px); height:min(94vw,560px); max-height:76svh; }
+    .word { position:absolute; transform:translate(-50%,-50%) scale(.75); opacity:0; color:#ff536d; font-weight:700; white-space:nowrap; font-size:clamp(9px,2.5vw,15px); text-shadow:0 0 9px #ff315866; animation:appear .65s ease forwards; }
+    @keyframes appear { 0% {opacity:0; transform:translate(-50%,-50%) scale(.55); filter:blur(4px)} 65% {opacity:1; transform:translate(-50%,-50%) scale(1.12); filter:blur(0)} 100% {opacity:.94; transform:translate(-50%,-50%) scale(1)} }
+    .heart-words.pulse { animation:pulse 1.8s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { transform:scale(1) } 50% { transform:scale(1.035) } }
+    .final-note { position:absolute; bottom:calc(22px + env(safe-area-inset-bottom)); left:12px; right:12px; text-align:center; color:#ff9aaa; font-size:12px; letter-spacing:1px; opacity:0; transition:opacity 1.5s; }
+    .final-note.show { opacity:.85; }
+    .restart { position:absolute; top:calc(18px + env(safe-area-inset-top)); right:16px; z-index:3; border:1px solid #ff315866; background:#111; color:#ff7890; border-radius:30px; padding:9px 13px; font-family:inherit; font-size:12px; display:none; }
+    .restart.show { display:block; }
+    .tiny { position:absolute; bottom:calc(12px + env(safe-area-inset-bottom)); left:0; right:0; text-align:center; color:#555; font:10px Arial,sans-serif; }
+    @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; } }
+  </style>
+</head>
+<body>
+  <main class="screen" id="screen">
+    <section class="intro" id="intro">
+      <div class="system">[system] Initializing heart.PROTOCOL_V2.0...</div>
+      <div class="status">[status] <span class="ready">READY</span></div>
+      <div class="prompt">&gt; Секретное сообщение для тебя, открой его...</div>
+      <button class="secret" id="openButton"><span class="lock">▢</span> СЕКРЕТНОЕ СООБЩЕНИЕ</button>
+      <div class="hint">(или просто нажми в любом месте)</div>
+    </section>
+
+    <section id="heartStage" aria-label="Слова любви">
+      <button class="restart" id="restartButton">↻ Сначала</button>
+      <div class="heart-words" id="heartWords"></div>
+      <div class="final-note" id="finalNote">YOU ARE MY FAVORITE PERSON ♥</div>
+    </section>
+  </main>
+
+<script>
+(() => {
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    try { tg.setHeaderColor('#050505'); tg.setBackgroundColor('#050505'); } catch(e) {}
+  }
+
+  const translations = [
+    'Я тебя люблю','I love you','Je t’aime','Te amo','Ti amo','Ich liebe dich',
+    '愛してる','사랑해','Я тебя люблю','Seni seviyorum','Eu te amo','أحبك',
+    '我爱你','愛してるよ','Kocham cię','Ik hou van jou','Σ’ αγαπώ',
+    'Anh yêu em','ฉันรักคุณ','Jag älskar dig','Я тебя обожаю','愛してる',
+    'I love you','Te quiero','Miluji tě','Обичам те',' אני אוהב אותך'
+  ];
+
+  const intro = document.getElementById('intro');
+  const stage = document.getElementById('heartStage');
+  const heart = document.getElementById('heartWords');
+  const openButton = document.getElementById('openButton');
+  const restartButton = document.getElementById('restartButton');
+  const finalNote = document.getElementById('finalNote');
+  let started = false;
+  let timers = [];
+
+  // Random points inside a heart-shaped region using the classic heart equation.
+  function makeHeartPoints(count) {
+    const points = [];
+    let attempts = 0;
+    while (points.length < count && attempts < count * 100) {
+      attempts++;
+      const x = Math.random() * 2.5 - 1.25;
+      const y = Math.random() * 2.3 - 1.15;
+      const equation = Math.pow(x*x + y*y - 1, 3) - x*x*y*y*y;
+      if (equation <= 0) points.push({x, y});
+    }
+    return points;
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    intro.style.display = 'none';
+    stage.classList.add('active');
+    restartButton.classList.add('show');
+    heart.innerHTML = '';
+    heart.classList.remove('pulse');
+    finalNote.classList.remove('show');
+
+    const count = 100;
+    const points = makeHeartPoints(count);
+    points.forEach((point, i) => {
+      const word = document.createElement('span');
+      word.className = 'word';
+      word.textContent = translations[i % translations.length];
+      // Convert equation coordinates into the visible heart area.
+      word.style.left = (50 + point.x * 35) + '%';
+      word.style.top = (49 - point.y * 34) + '%';
+      word.style.animationDelay = (i * 85) + 'ms';
+      heart.appendChild(word);
+    });
+
+    const finishTimer = setTimeout(() => {
+      heart.classList.add('pulse');
+      finalNote.classList.add('show');
+    }, count * 85 + 1100);
+    timers.push(finishTimer);
+  }
+
+  function reset() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    started = false;
+    heart.innerHTML = '';
+    heart.classList.remove('pulse');
+    finalNote.classList.remove('show');
+    restartButton.classList.remove('show');
+    stage.classList.remove('active');
+    intro.style.display = '';
+  }
+
+  openButton.addEventListener('click', start);
+  // Allow tapping the screen, like in the reference video.
+  document.getElementById('screen').addEventListener('click', (event) => {
+    if (!started && event.target !== restartButton) start();
+  });
+  restartButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    reset();
+  });
+})();
+</script>
+</body>
+</html>
